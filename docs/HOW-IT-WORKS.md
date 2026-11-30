@@ -788,4 +788,5 @@ void ShutdownAll() {
 | 6, 7 | SCHEDULER | `src/scheduler/scheduler.cpp` |
 
 The formal entity model behind this walkthrough is
-[docs/ARCHITECTURE-EER.md](ARCHITECTURE-EER.md).
+[docs/ARCHITECTURE-EER.md](ARCHITECTURE-EER.md). For the same story in plain
+language, one list per phase, see [docs/RUNTIME-EVENTS.md](RUNTIME-EVENTS.md).

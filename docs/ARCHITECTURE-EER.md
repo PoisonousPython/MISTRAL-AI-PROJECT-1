@@ -163,7 +163,7 @@ code or the model and retry until both hold, then edit the main project files.
 | `src/runtime/` | RUNTIME, GOVERNOR_DLL | `governor.cpp` | `governor` (SHARED) |
 | `tools/` | INJECTOR, CONTROL_SURFACE (WIZARD) | `injector.cpp`, `governor_setup.cpp` | `governor_injector`, `governor_setup` (WIN32) |
 | `tests/` | PE_PARSER, CONFIG, PACER contracts | `test_portable.cpp` | `tgov_tests` |
-| `docs/` | this model, player-facing runtime walkthrough | `ARCHITECTURE-EER.md`, `HOW-IT-WORKS.md` | — |
+| `docs/` | this model, player-facing runtime walkthrough + plain-language event list | `ARCHITECTURE-EER.md`, `HOW-IT-WORKS.md`, `RUNTIME-EVENTS.md` | — |
 
 Dependency direction (allowed edges only):
 

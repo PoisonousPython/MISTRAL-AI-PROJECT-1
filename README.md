@@ -45,7 +45,8 @@ Notes for players:
 
 Want to understand the machinery without running anything? Read
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) — every step of the runtime loop with
-the raw code that executes at that step.
+the raw code that executes at that step, or [docs/RUNTIME-EVENTS.md](docs/RUNTIME-EVENTS.md)
+— the same story in plain language.
 
 | Control | Mechanism | Config |
 | --- | --- | --- |
@@ -195,6 +196,8 @@ Read this before judging the design:
   they are competing objectives.
 - **Nothing system-wide lingers.** On shutdown or disable the governor restores the
   original priority class, power plan, and thread affinity, and clears the job caps.
+  Exception: if the game process is killed (Task Manager, crash), Windows skips
+  exit callbacks and a changed power plan stays until you switch it back.
 - **Injection can trigger anti-cheat.** EAC/BattlEye-style anti-cheat treats DLL
   injection as hostile and can ban the account. Use this on single-player games or
   your own builds only. This is inherent to injection, not specific to this tool.
@@ -244,6 +247,7 @@ src/runtime/          GOVERNOR_DLL lifecycle
 tools/injector.cpp    INJECTOR: suspended-launch / attach
 tools/governor_setup.cpp  CONTROL_SURFACE (player wizard: file dialog + INI + launch)
 docs/                 ARCHITECTURE-EER.md — the entity model every change must fit
+                      RUNTIME-EVENTS.md — plain-language start-to-finish event list
 config/               sample INI, fully documented
 tests/                portable test suite
 ```
