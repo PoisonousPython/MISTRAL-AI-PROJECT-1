@@ -219,7 +219,12 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     DWORD pid = _wtoi(a.exe.c_str());
-    if (!pid) pid = PidFromName(a.exe);
+    if (!pid) {
+        std::wstring name = a.exe;
+        const size_t slash = name.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) name = name.substr(slash + 1);
+        pid = PidFromName(name);
+    }
     if (!pid) {
         std::fwprintf(stderr, L"target process not found: %s\n", a.exe.c_str());
         return 1;

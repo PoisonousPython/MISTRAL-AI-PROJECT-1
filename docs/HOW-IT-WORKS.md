@@ -55,7 +55,9 @@ already inside.
 ```
 
 ```cpp
-        std::wprintf(L"ok, resuming\n");
+        std::wprintf(L"ok\n");
+        StartGovernorRuntime(pi.hProcess, dll);
+        std::wprintf(L"resuming\n");
         ResumeThread(pi.hThread);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -64,39 +66,96 @@ already inside.
 
 ## 2 — DLL attach (the game's process, one time)
 
-Windows calls `DllMain` when `LoadLibraryW` lands. It sets up logging and the 1 ms
-timer resolution, then spawns one worker thread. The game's main thread is never
-blocked.
+Windows calls `DllMain` when `LoadLibraryW` lands. It does almost nothing \u2014 only
+`DisableThreadLibraryCalls` and self-module registration. This is deliberate:
+blocking or synchronizing inside `DllMain` risks loader-lock deadlock, so the
+runtime is started afterwards by the injector:
 
 ```cpp
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(module);
         tgov::InitSelfModule();
-        const std::string dir = tgov::SelfDirectory();
-        tgov::LogOpen((dir + "\\governor.log").c_str());
-        tgov::Logf("governor: loaded into process...");
-        char path[MAX_PATH] = {};
-        GetModuleFileNameA(nullptr, path, MAX_PATH);
-        tgov::Logf("governor: host=%s", path);
-        ::timeBeginPeriod(1);
-
-        tgov::g_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        tgov::g_worker = CreateThread(nullptr, 0, tgov::WorkerThread, nullptr, 0, nullptr);
-        if (!tgov::g_worker) {
-            tgov::Logf("governor: worker thread creation failed (err=%lu)", GetLastError());
-        }
     } else if (reason == DLL_PROCESS_DETACH) {
-        ::timeEndPeriod(1);
-        tgov::ShutdownAll();
+        if (tgov::g_stop_event) {
+            ::timeEndPeriod(1);
+            tgov::ShutdownAll();
+        }
     }
     return TRUE;
 }
 ```
 
+The injector locates the DLL's remote base in the game (by module name), maps the
+DLL locally *without initializing it* to learn the `GovernorReload` export's RVA,
+and calls it with a second remote thread \u2014 `DllMain` has long returned, so the
+loader lock is free:
+
+```cpp
+    const FARPROC proc = GetProcAddress(local, "GovernorReload");
+    const uintptr_t rva = proc ? reinterpret_cast<const uint8_t*>(proc) -
+                                     reinterpret_cast<const uint8_t*>(local)
+                               : 0;
+    FreeLibrary(local);
+    if (!proc) {
+        std::fwprintf(stderr, L"governor.dll has no GovernorReload export\n");
+        return;
+    }
+    void* remote = reinterpret_cast<uint8_t*>(base) + rva;
+    HANDLE t = CreateRemoteThread(process, nullptr, 0,
+                                  reinterpret_cast<LPTHREAD_START_ROUTINE>(remote), nullptr, 0,
+                                  nullptr);
+    if (!t) {
+        std::fwprintf(stderr, L"could not start governor runtime (err=%lu)\n", GetLastError());
+        return;
+    }
+    WaitForSingleObject(t, 10000);
+    CloseHandle(t);
+    std::wprintf(L"governor runtime started\n");
+```
+
+In launch mode this happens while the game is still suspended \u2014 the runtime is
+fully configured before the game's first frame.
+
+`GovernorReload` is the single gate into everything:
+
+```cpp
+TGOV_DLLEXPORT void GovernorReload() { tgov::GovernorStart(); }
+```
+
+`GovernorStart` opens the log, records the host exe, the 1 ms timer resolution and
+the module count, then spawns the worker thread \u2014 the game's main thread is
+never blocked:
+
+```cpp
+void GovernorStart() {
+    if (!g_stop_event) {
+        LogOpen((SelfDirectory() + "\\governor.log").c_str());
+        char path[MAX_PATH] = {};
+        GetModuleFileNameA(nullptr, path, MAX_PATH);
+        Logf("governor: loaded into process, host=%s", path);
+        g_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!g_stop_event) {
+            Logf("governor: event creation failed (err=%lu)", GetLastError());
+            return;
+        }
+        ::timeBeginPeriod(1);
+        g_module_count = CurrentModuleCount();
+    }
+    ReloadNow();
+    if (!g_worker) {
+        g_worker = CreateThread(nullptr, 0, WorkerThread, nullptr, 0, nullptr);
+        if (!g_worker) {
+            Logf("governor: worker thread creation failed (err=%lu)", GetLastError());
+        }
+    }
+}
+```
+
 ## 3 — Worker startup: read config, apply rates, gate on `enabled`
 
-The worker's first act is `ReloadNow()`. It parses `thermal_governor.ini` from the
+The first real act \u2014 still on the injector's remote thread, at the end of
+`GovernorStart` \u2014 is `ReloadNow()`. It parses `thermal_governor.ini` from the
 DLL's folder:
 
 ```cpp
@@ -435,18 +494,29 @@ void Pacer::PreciseSleep(std::chrono::steady_clock::duration remaining) {
 
 ## 6 — Scheduler start (once, after the gate)
 
-Priority, power plan, then the Job Object that owns CPU and memory:
+First it saves everything it is about to change (priority class, process affinity,
+power plan) so shutdown can put it all back. Then priority, power plan, and the
+Job Object that owns CPU and memory:
 
 ```cpp
 void SchedulerStart() {
     RegisterCurrentThread();
     g_thread_mask = BuildThreadMask();
+    if (!g_orig_priority) g_orig_priority = GetPriorityClass(GetCurrentProcess());
+    if (!g_process_mask) {
+        DWORD_PTR pm = 0;
+        DWORD_PTR sm = 0;
+        if (GetProcessAffinityMask(GetCurrentProcess(), &pm, &sm) && pm)
+            g_process_mask = static_cast<unsigned long long>(pm);
+    }
+    if (!g_orig_scheme) PowerGetActiveScheme(nullptr, &g_orig_scheme);
+    g_scheduler_active = true;
     ApplyPriorityClass();
     ApplyPowerPlan();
     ApplyJobLimits();
 
     if (g_thread_mask) {
-        SweepThreads();
+        SweepThreads(g_thread_mask);
         Logf("sched: thread affinity mask 0x%llx applied (initial sweep)", g_thread_mask);
     } else {
         Logf("sched: no cpu scheduling limits requested");
@@ -455,7 +525,9 @@ void SchedulerStart() {
 ```
 
 The affinity mask either comes from the config or is derived from "reserve the
-lowest N cores":
+N lowest-performance cores" \u2014 chosen topology-aware by
+`ReserveLowPerformanceCores` (falls back to the lowest indices if the topology
+query fails or threads span multiple processor groups):
 
 ```cpp
 unsigned long long BuildThreadMask() {
@@ -472,12 +544,24 @@ unsigned long long BuildThreadMask() {
         }
         const unsigned n = c.reserve_core_count;
         if (n >= 64) return 0;
-        const unsigned long long reserved = (1ULL << n) - 1ULL;
+        const unsigned long long reserved = ReserveLowPerformanceCores(all, n);
         const unsigned long long mask = all & ~reserved;
         return mask ? mask : all;
     }
     return 0;
 }
+```
+
+Every physical core is collected with its efficiency class; sorting ascending
+puts efficiency cores first, and the first N of them become the reserved mask:
+
+```cpp
+    if (single_group && cores.size() >= n) {
+        std::sort(cores.begin(), cores.end());
+        reserved = 0;
+        for (unsigned i = 0; i < n; ++i) reserved |= 1ULL << cores[i].second;
+    }
+    return reserved;
 ```
 
 Priority class and power plan are single Windows calls:
@@ -548,14 +632,28 @@ thermal levers are set:
 
 ## 7 — The steady loop: every 250 ms
 
-The worker sleeps, wakes, and re-clamps any *new* threads the game spawned
-(loaders, streaming workers, shader compilers):
+The worker sleeps, wakes, re-clamps any *new* threads the game spawned
+(loaders, streaming workers, shader compilers), and re-runs every hook
+installation when the module count changes \u2014 a dynamically loaded graphics
+module would otherwise escape interception:
 
 ```cpp
     for (;;) {
-        const DWORD wait = c.reapply_thread_sched ? c.thread_sweep_ms : 1000;
+        const DWORD wait = Cfg().reapply_thread_sched ? Cfg().thread_sweep_ms : 1000;
         if (WaitForSingleObjectEx(g_stop_event, wait, FALSE) != WAIT_TIMEOUT) break;
         SchedulerSweep();
+        if (Cfg().enabled) {
+            const DWORD count = CurrentModuleCount();
+            if (count != g_module_count) {
+                g_module_count = count;
+                Logf("hooks: module set changed, rescanning imports");
+                InstallD3D9Hooks();
+                InstallDxgiHooks();
+                InstallOpenGLHooks();
+                InstallVulkanHooks();
+                InstallVulkanLayerExports();
+            }
+        }
     }
     return 0;
 ```
@@ -564,13 +662,13 @@ The worker sleeps, wakes, and re-clamps any *new* threads the game spawned
 void SchedulerSweep() {
     if (!Cfg().reapply_thread_sched) return;
     if (!g_thread_mask) return;
-    SweepThreads();
+    SweepThreads(g_thread_mask);
 }
 ```
 
 ```cpp
-void SweepThreads() {
-    if (!g_thread_mask) return;
+void SweepThreads(unsigned long long mask) {
+    if (!mask) return;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (snap == INVALID_HANDLE_VALUE) return;
 
@@ -584,7 +682,7 @@ void SweepThreads() {
             HANDLE t = OpenThread(THREAD_SET_LIMITED_INFORMATION | THREAD_QUERY_LIMITED_INFORMATION,
                                   FALSE, te.th32ThreadID);
             if (!t) continue;
-            ApplyAffinityToThread(t);
+            SetThreadAffinityMask(t, static_cast<DWORD_PTR>(mask));
             CloseHandle(t);
         } while (Thread32Next(snap, &te));
     }
@@ -594,19 +692,34 @@ void SweepThreads() {
 
 ## 8 — Reload, disable, and exit
 
-An external tool can call the exported reload entry point at any time; it re-runs
-steps 3–6 safely (hook installation is idempotent, and any limit set to 0 is
-actively cleared):
+Calling `GovernorReload` again (the entry point shown in step 2) re-runs steps
+3–6 safely: hook installation is idempotent, and any limit set to 0 is actively
+cleared.
 
-```cpp
-TGOV_DLLEXPORT void GovernorReload() { tgov::ReloadNow(); }
-```
-
-Disable/shutdown clears the caps while the job handle still exists, then releases
-it:
+Disable/shutdown first puts back everything `SchedulerStart` saved — priority
+class, power plan, thread affinity — then clears the caps while the job handle
+still exists, and finally releases it:
 
 ```cpp
 void SchedulerShutdown() {
+    if (g_scheduler_active) {
+        g_scheduler_active = false;
+        if (g_orig_priority) {
+            SetPriorityClass(GetCurrentProcess(), g_orig_priority);
+            g_orig_priority = 0;
+        }
+        if (g_orig_scheme) {
+            if (PowerSetActiveScheme(nullptr, g_orig_scheme))
+                Logf("sched: original power plan restored");
+            LocalFree(g_orig_scheme);
+            g_orig_scheme = nullptr;
+        }
+        if (g_process_mask && g_thread_mask) {
+            SweepThreads(g_process_mask);
+            Logf("sched: thread affinity restored to process default");
+        }
+        g_thread_mask = 0;
+    }
     ClearJobCaps();
     if (g_job) {
         CloseHandle(g_job);

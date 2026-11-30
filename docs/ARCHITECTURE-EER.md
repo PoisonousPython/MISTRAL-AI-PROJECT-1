@@ -32,7 +32,9 @@ code or the model and retry until both hold, then edit the main project files.
 - `priority_class: {normal, below_normal, idle, high}`
 - `reapply_thread_sched: bool`, `thread_sweep_ms: 50..60000`
 - `commit_limit_mb: u64` (0 = unlimited)
-- `fps_global, fps_d3d9, fps_dxgi, fps_vulkan, fps_opengl: double` (0 = uncapped)
+- `fps_global, fps_d3d9, fps_dxgi, fps_vulkan, fps_opengl: double` (0 = uncapped;
+  parse rejects non-finite values and clamps above 1000 — a near-zero pacing
+  interval would spin the CPU for nothing)
 - `dxgi_force_sync_interval: -1..4`
 - `spin_guard_ms: 0..15`
 - `power_plan: {balanced, high, ultimate, saver, GUID}`
