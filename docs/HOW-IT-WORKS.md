@@ -773,6 +773,11 @@ void ShutdownAll() {
   individual heap allocations to "fast/slow memory" the way PS3 titles did at
   build time; the honest lever is the process-wide commit cap, and that is what
   is implemented.
+- No enumeration of swapchains or devices that already exist when the governor
+  attaches. Windows offers no safe way to find them, so D3D9/D3D10/D3D11/D3D12
+  frame pacing begins at the next swapchain creation; OpenGL/EGL and
+  statically-imported Vulkan titles are paced from attach because their present
+  functions are IAT imports, not object vtables.
 - No per-thread priority juggling per frame — one process priority class, set
   once and on reload.
 

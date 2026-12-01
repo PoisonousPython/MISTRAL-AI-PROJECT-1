@@ -153,6 +153,8 @@ die with the process, and the Job Object's caps do too.
 | Runtime start fails | logged, game still runs ungoverned |
 | Unknown priority/plan name in INI | logged, that one setting skipped |
 | Job assignment refused | logged, no caps, everything else works |
+| Swapchain/device created before attach | CPU scheduling applies now; frame
+pacing starts at the next swapchain/device creation (alt-tab, resolution change) |
 
 ## What never happens
 

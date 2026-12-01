@@ -97,9 +97,12 @@ governor_injector.exe --pid SomeGame.exe "C:\Tools\thermal-governor\governor.dll
 
 `--launch` starts the process suspended, injects, then resumes — this is the reliable
 path because every graphics API is captured from process start. `--pid` attaches to a
-running process (id or executable name); hooks installed late still catch every
-subsequent present, but swapchains created before injection are simply paced from the
-next present onward — no crash, just later coverage.
+running process (id or executable name): CPU scheduling (affinity, caps, priority)
+applies immediately, and OpenGL/EGL or statically-imported Vulkan titles are paced
+from attach too. D3D9/D3D10/D3D11/D3D12 frame pacing, however, only hooks swapchains
+created after the attach — those games get their frame limit once they next create a
+swapchain (an alt-tab or resolution change usually triggers it). No crash either way;
+coverage just starts later.
 
 ### 3. Reload
 

@@ -247,6 +247,12 @@ int wmain() {
 
     std::wprintf(L"\nIs the game already running? (y/N): ");
     const bool attach = std::wcspbrk(Trimmed(ReadLine()).c_str(), L"yY") != nullptr;
+    if (attach) {
+        std::wprintf(L"\nNote: CPU limits apply right away. The frame limit for D3D9/D3D10/\n");
+        std::wprintf(L"D3D11/D3D12 starts when the game next creates a swapchain (an alt-tab\n");
+        std::wprintf(L"or resolution change usually does it). OpenGL and Vulkan games are\n");
+        std::wprintf(L"limited immediately.\n");
+    }
 
     std::wprintf(L"\nStarting the game with the governor...\n\n");
     int exitCode;
