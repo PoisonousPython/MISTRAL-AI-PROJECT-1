@@ -289,8 +289,11 @@ void ApplyJobLimits() {
 
 }  // namespace
 
-void SchedulerStart() {
+void SchedulerRegisterThread() {
     RegisterCurrentThread();
+}
+
+void SchedulerStart() {
     g_thread_mask = BuildThreadMask();
     if (!g_orig_priority) g_orig_priority = GetPriorityClass(GetCurrentProcess());
     if (!g_process_mask) {

@@ -73,16 +73,16 @@ static void* RemoteModuleBase(HANDLE process, const std::wstring& dll_path) {
     return nullptr;
 }
 
-static void StartGovernorRuntime(HANDLE process, const std::wstring& dll_path) {
+static bool StartGovernorRuntime(HANDLE process, const std::wstring& dll_path) {
     void* base = RemoteModuleBase(process, dll_path);
     if (!base) {
         std::fwprintf(stderr, L"governor.dll module not found in target after load\n");
-        return;
+        return false;
     }
     HMODULE local = LoadLibraryExW(dll_path.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
     if (!local) {
         std::fwprintf(stderr, L"could not map governor.dll locally (err=%lu)\n", GetLastError());
-        return;
+        return false;
     }
     const FARPROC proc = GetProcAddress(local, "GovernorReload");
     const uintptr_t rva = proc ? reinterpret_cast<const uint8_t*>(proc) -
@@ -91,7 +91,7 @@ static void StartGovernorRuntime(HANDLE process, const std::wstring& dll_path) {
     FreeLibrary(local);
     if (!proc) {
         std::fwprintf(stderr, L"governor.dll has no GovernorReload export\n");
-        return;
+        return false;
     }
     void* remote = reinterpret_cast<uint8_t*>(base) + rva;
     HANDLE t = CreateRemoteThread(process, nullptr, 0,
@@ -99,11 +99,12 @@ static void StartGovernorRuntime(HANDLE process, const std::wstring& dll_path) {
                                   nullptr);
     if (!t) {
         std::fwprintf(stderr, L"could not start governor runtime (err=%lu)\n", GetLastError());
-        return;
+        return false;
     }
     WaitForSingleObject(t, 10000);
     CloseHandle(t);
     std::wprintf(L"governor runtime started\n");
+    return true;
 }
 
 static bool InjectInto(HANDLE process, const std::wstring& dll) {
@@ -210,7 +211,8 @@ int wmain(int argc, wchar_t** argv) {
             return 1;
         }
         std::wprintf(L"ok\n");
-        StartGovernorRuntime(pi.hProcess, dll);
+        if (!StartGovernorRuntime(pi.hProcess, dll))
+            std::fwprintf(stderr, L"the game is running WITHOUT the governor - check governor.log\n");
         std::wprintf(L"resuming\n");
         ResumeThread(pi.hThread);
         CloseHandle(pi.hThread);
@@ -219,7 +221,12 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     DWORD pid = _wtoi(a.exe.c_str());
-    if (!pid) pid = PidFromName(a.exe);
+    if (!pid) {
+        std::wstring name = a.exe;
+        const size_t slash = name.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) name = name.substr(slash + 1);
+        pid = PidFromName(name);
+    }
     if (!pid) {
         std::fwprintf(stderr, L"target process not found: %s\n", a.exe.c_str());
         return 1;
@@ -238,7 +245,8 @@ int wmain(int argc, wchar_t** argv) {
     std::wprintf(L"injecting %s into pid %lu ... ", dll.c_str(), pid);
     const bool ok = InjectInto(process, dll);
     std::wprintf(L"%s\n", ok ? L"ok" : L"FAILED");
-    if (ok) StartGovernorRuntime(process, dll);
+    if (ok && !StartGovernorRuntime(process, dll))
+        std::fwprintf(stderr, L"the game is running WITHOUT the governor - check governor.log\n");
     CloseHandle(process);
     return ok ? 0 : 1;
 }

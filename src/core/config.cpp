@@ -1,6 +1,7 @@
 #include "tgov_types.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -30,9 +31,11 @@ double ParseNumber(const std::string& v, double def) {
     if (v.empty()) return def;
     char* end = nullptr;
     double x = std::strtod(v.c_str(), &end);
-    if (end == v.c_str()) return def;
+    if (end == v.c_str() || !std::isfinite(x)) return def;
     return x;
 }
+
+double ClampFps(double v) { return v > 1000.0 ? 1000.0 : v; }
 
 unsigned long long ParseMask(const std::string& v, unsigned long long def) {
     if (v.empty()) return def;
@@ -100,11 +103,11 @@ bool LoadConfigFromIni(const std::string& path, Config& out) {
     if (out.dxgi_force_sync_interval > 4) out.dxgi_force_sync_interval = 4;
     if (out.dxgi_force_sync_interval < -1) out.dxgi_force_sync_interval = -1;
 
-    out.fps_global = ParseNumber(kv["framerate.fps_limit"], out.fps_global);
-    out.fps_d3d9 = ParseNumber(kv["framerate.fps_d3d9"], out.fps_d3d9);
-    out.fps_dxgi = ParseNumber(kv["framerate.fps_dxgi"], out.fps_dxgi);
-    out.fps_vulkan = ParseNumber(kv["framerate.fps_vulkan"], out.fps_vulkan);
-    out.fps_opengl = ParseNumber(kv["framerate.fps_opengl"], out.fps_opengl);
+    out.fps_global = ClampFps(ParseNumber(kv["framerate.fps_limit"], out.fps_global));
+    out.fps_d3d9 = ClampFps(ParseNumber(kv["framerate.fps_d3d9"], out.fps_d3d9));
+    out.fps_dxgi = ClampFps(ParseNumber(kv["framerate.fps_dxgi"], out.fps_dxgi));
+    out.fps_vulkan = ClampFps(ParseNumber(kv["framerate.fps_vulkan"], out.fps_vulkan));
+    out.fps_opengl = ClampFps(ParseNumber(kv["framerate.fps_opengl"], out.fps_opengl));
     const double spin =
         ParseNumber(kv["pacing.spin_guard_ms"], static_cast<double>(out.spin_guard_ms));
     out.spin_guard_ms = spin < 0.0 ? 0u : static_cast<unsigned>(spin);

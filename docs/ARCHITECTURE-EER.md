@@ -32,7 +32,9 @@ code or the model and retry until both hold, then edit the main project files.
 - `priority_class: {normal, below_normal, idle, high}`
 - `reapply_thread_sched: bool`, `thread_sweep_ms: 50..60000`
 - `commit_limit_mb: u64` (0 = unlimited)
-- `fps_global, fps_d3d9, fps_dxgi, fps_vulkan, fps_opengl: double` (0 = uncapped)
+- `fps_global, fps_d3d9, fps_dxgi, fps_vulkan, fps_opengl: double` (0 = uncapped;
+  parse rejects non-finite values and clamps above 1000 — a near-zero pacing
+  interval would spin the CPU for nothing)
 - `dxgi_force_sync_interval: -1..4`
 - `spin_guard_ms: 0..15`
 - `power_plan: {balanced, high, ultimate, saver, GUID}`
@@ -79,6 +81,9 @@ code or the model and retry until both hold, then edit the main project files.
 - `job: JobObject` (CPU-rate hard cap, commit limit), `thread_mask: u64`,
   `own_thread_ids: set`, `sweep_period: ms`, `saved: {priority, power scheme,
   process affinity}`
+- `own_thread_ids` holds the governor's long-lived worker thread (registers itself
+  at worker start); sweeps skip these threads so the worker is never pinned to the
+  game's restricted cores.
 - Powers the game process via: priority class, affinity (explicit, or reserved
   low-performance cores chosen topology-aware: efficiency cores first via
   `GetLogicalProcessorInformationEx`, falling back to lowest indices on older
@@ -109,6 +114,8 @@ code or the model and retry until both hold, then edit the main project files.
 - Runtime start: resolves `GovernorReload`'s RVA via a `DONT_RESOLVE_DLL_REFERENCES`
   local mapping, finds the remote module base via `EnumProcessModules`, and calls the
   export with `CreateRemoteThread` → the loader lock is never held across module code.
+  A failed runtime start is reported (`bool`) and the game continues ungoverned —
+  never a half-started or crashed game.
 - Guards: target must exist, must be 64-bit (WOW64 check — explicit player-readable
   error otherwise). Never leaves a half-launched game behind.
 
@@ -161,7 +168,7 @@ code or the model and retry until both hold, then edit the main project files.
 | `src/runtime/` | RUNTIME, GOVERNOR_DLL | `governor.cpp` | `governor` (SHARED) |
 | `tools/` | INJECTOR, CONTROL_SURFACE (WIZARD) | `injector.cpp`, `governor_setup.cpp` | `governor_injector`, `governor_setup` (WIN32) |
 | `tests/` | PE_PARSER, CONFIG, PACER contracts | `test_portable.cpp` | `tgov_tests` |
-| `docs/` | this model, player-facing runtime walkthrough | `ARCHITECTURE-EER.md`, `HOW-IT-WORKS.md` | — |
+| `docs/` | this model, player-facing runtime walkthrough + plain-language event list | `ARCHITECTURE-EER.md`, `HOW-IT-WORKS.md`, `RUNTIME-EVENTS.md` | — |
 
 Dependency direction (allowed edges only):
 

@@ -35,6 +35,7 @@ void InstallOpenGLHooks();
 void InstallVulkanHooks();
 void InstallVulkanLayerExports();
 
+void SchedulerRegisterThread();
 void SchedulerStart();
 void SchedulerSweep();
 void SchedulerShutdown();

@@ -45,7 +45,8 @@ Notes for players:
 
 Want to understand the machinery without running anything? Read
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) — every step of the runtime loop with
-the raw code that executes at that step.
+the raw code that executes at that step, or [docs/RUNTIME-EVENTS.md](docs/RUNTIME-EVENTS.md)
+— the same story in plain language.
 
 | Control | Mechanism | Config |
 | --- | --- | --- |
@@ -96,9 +97,12 @@ governor_injector.exe --pid SomeGame.exe "C:\Tools\thermal-governor\governor.dll
 
 `--launch` starts the process suspended, injects, then resumes — this is the reliable
 path because every graphics API is captured from process start. `--pid` attaches to a
-running process (id or executable name); hooks installed late still catch every
-subsequent present, but swapchains created before injection are simply paced from the
-next present onward — no crash, just later coverage.
+running process (id or executable name): CPU scheduling (affinity, caps, priority)
+applies immediately, and OpenGL/EGL or statically-imported Vulkan titles are paced
+from attach too. D3D9/D3D10/D3D11/D3D12 frame pacing, however, only hooks swapchains
+created after the attach — those games get their frame limit once they next create a
+swapchain (an alt-tab or resolution change usually triggers it). No crash either way;
+coverage just starts later.
 
 ### 3. Reload
 
@@ -195,6 +199,8 @@ Read this before judging the design:
   they are competing objectives.
 - **Nothing system-wide lingers.** On shutdown or disable the governor restores the
   original priority class, power plan, and thread affinity, and clears the job caps.
+  Exception: if the game process is killed (Task Manager, crash), Windows skips
+  exit callbacks and a changed power plan stays until you switch it back.
 - **Injection can trigger anti-cheat.** EAC/BattlEye-style anti-cheat treats DLL
   injection as hostile and can ban the account. Use this on single-player games or
   your own builds only. This is inherent to injection, not specific to this tool.
@@ -244,6 +250,7 @@ src/runtime/          GOVERNOR_DLL lifecycle
 tools/injector.cpp    INJECTOR: suspended-launch / attach
 tools/governor_setup.cpp  CONTROL_SURFACE (player wizard: file dialog + INI + launch)
 docs/                 ARCHITECTURE-EER.md — the entity model every change must fit
+                      RUNTIME-EVENTS.md — plain-language start-to-finish event list
 config/               sample INI, fully documented
 tests/                portable test suite
 ```

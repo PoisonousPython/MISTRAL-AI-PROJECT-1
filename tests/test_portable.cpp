@@ -236,6 +236,23 @@ int main() {
 
     {
         const char* inifile = "tests_tmp.ini";
+        Config c5;
+        FILE* f = std::fopen(inifile, "wb");
+        std::fputs(
+            "[cpu]\ncpu_rate_permille = nan\nreserve_cores = inf\n"
+            "[framerate]\nfps_limit = 1e12\nfps_dxgi = nan\n",
+            f);
+        std::fclose(f);
+        LoadConfigFromIni(inifile, c5);
+        std::remove(inifile);
+        CHECK(c5.cpu_rate_permille == 0, "ini: nan cpu_rate falls back to default (no cap)");
+        CHECK(c5.reserve_core_count == 0, "ini: inf reserve_cores falls back to default");
+        CHECK(c5.fps_global == 1000.0, "ini: absurd fps clamps to 1000");
+        CHECK(c5.fps_dxgi == 0.0, "ini: nan fps falls back to default (uncapped)");
+    }
+
+    {
+        const char* inifile = "tests_tmp.ini";
         Config c4;
         FILE* f = std::fopen(inifile, "wb");
         std::fputs(

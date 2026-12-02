@@ -51,7 +51,8 @@ static double ReadNumber(const wchar_t* prompt, double fallback) {
         if (raw.empty()) return fallback;
         wchar_t* end = nullptr;
         const double value = std::wcstod(raw.c_str(), &end);
-        if (end && *end == L'\0' && raw.c_str() != end && value >= 0.0) return value;
+        if (end && *end == L'\0' && raw.c_str() != end && value >= 0.0 && std::isfinite(value))
+            return value;
         std::wprintf(L"Please enter a plain number (or press Enter)\n");
     }
 }
@@ -225,7 +226,8 @@ int wmain() {
     }
 
     std::wprintf(L"\nGame selected:\n  %s\n\n", game.c_str());
-    const double fps = ReadNumber(L"Frame limit (0 = no limit)", 60);
+    double fps = ReadNumber(L"Frame limit (0 = no limit)", 60);
+    if (fps > 1000.0) fps = 1000.0;
     const double cpu = ReadNumber(L"Max CPU usage in percent (0 = no cap)", 75);
     double cores = ReadNumber(L"Reserve idle cores, 0-4. More = cooler, slightly slower", 0);
     if (cores > 4) cores = 4;
@@ -245,6 +247,12 @@ int wmain() {
 
     std::wprintf(L"\nIs the game already running? (y/N): ");
     const bool attach = std::wcspbrk(Trimmed(ReadLine()).c_str(), L"yY") != nullptr;
+    if (attach) {
+        std::wprintf(L"\nNote: CPU limits apply right away. The frame limit for D3D9/D3D10/\n");
+        std::wprintf(L"D3D11/D3D12 starts when the game next creates a swapchain (an alt-tab\n");
+        std::wprintf(L"or resolution change usually does it). OpenGL and Vulkan games are\n");
+        std::wprintf(L"limited immediately.\n");
+    }
 
     std::wprintf(L"\nStarting the game with the governor...\n\n");
     int exitCode;
