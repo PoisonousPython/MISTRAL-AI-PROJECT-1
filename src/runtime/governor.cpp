@@ -58,6 +58,7 @@ DWORD CurrentModuleCount() {
 }
 
 DWORD WINAPI WorkerThread(LPVOID) {
+    SchedulerRegisterThread();
     const Config& c = Cfg();
     if (c.enabled) {
         Logf("governor: active (fps d3d9=%.1f dxgi=%.1f vulkan=%.1f opengl=%.1f, cpu cap=%u permille)",

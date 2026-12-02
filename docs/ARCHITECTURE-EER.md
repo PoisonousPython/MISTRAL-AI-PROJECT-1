@@ -81,6 +81,9 @@ code or the model and retry until both hold, then edit the main project files.
 - `job: JobObject` (CPU-rate hard cap, commit limit), `thread_mask: u64`,
   `own_thread_ids: set`, `sweep_period: ms`, `saved: {priority, power scheme,
   process affinity}`
+- `own_thread_ids` holds the governor's long-lived worker thread (registers itself
+  at worker start); sweeps skip these threads so the worker is never pinned to the
+  game's restricted cores.
 - Powers the game process via: priority class, affinity (explicit, or reserved
   low-performance cores chosen topology-aware: efficiency cores first via
   `GetLogicalProcessorInformationEx`, falling back to lowest indices on older
@@ -111,6 +114,8 @@ code or the model and retry until both hold, then edit the main project files.
 - Runtime start: resolves `GovernorReload`'s RVA via a `DONT_RESOLVE_DLL_REFERENCES`
   local mapping, finds the remote module base via `EnumProcessModules`, and calls the
   export with `CreateRemoteThread` → the loader lock is never held across module code.
+  A failed runtime start is reported (`bool`) and the game continues ungoverned —
+  never a half-started or crashed game.
 - Guards: target must exist, must be 64-bit (WOW64 check — explicit player-readable
   error otherwise). Never leaves a half-launched game behind.
 

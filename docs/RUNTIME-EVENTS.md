@@ -118,7 +118,9 @@ When the game presents a frame:
 
 One thread, sleeping most of its life:
 
-1. Every sweep interval: re-apply the affinity mask — this re-clamps new
+1. Registers itself as a governor thread (sweeps never pin the worker to the
+   game's restricted cores).
+2. Every sweep interval: re-apply the affinity mask — this re-clamps new
    threads the game spawned (loaders, streaming workers, shader compilers).
 2. Check the loaded-module count. Changed → re-run the hook installs, so a
    graphics DLL loaded after startup is still caught.
@@ -150,7 +152,7 @@ die with the process, and the Job Object's caps do too.
 | Event/thread creation fails | logged, governor inert |
 | Injection step fails (launch mode) | suspended game terminated, exit code 1 |
 | 32-bit target | refused with readable message, exit code 3 |
-| Runtime start fails | logged, game still runs ungoverned |
+| Runtime start fails | injector says so in plain words, game still runs ungoverned |
 | Unknown priority/plan name in INI | logged, that one setting skipped |
 | Job assignment refused | logged, no caps, everything else works |
 | Swapchain/device created before attach | CPU scheduling applies now; frame

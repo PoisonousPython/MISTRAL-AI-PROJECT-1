@@ -56,7 +56,8 @@ already inside.
 
 ```cpp
         std::wprintf(L"ok\n");
-        StartGovernorRuntime(pi.hProcess, dll);
+        if (!StartGovernorRuntime(pi.hProcess, dll))
+            std::fwprintf(stderr, L"the game is running WITHOUT the governor - check governor.log\n");
         std::wprintf(L"resuming\n");
         ResumeThread(pi.hThread);
         CloseHandle(pi.hThread);
@@ -99,7 +100,7 @@ loader lock is free:
     FreeLibrary(local);
     if (!proc) {
         std::fwprintf(stderr, L"governor.dll has no GovernorReload export\n");
-        return;
+        return false;
     }
     void* remote = reinterpret_cast<uint8_t*>(base) + rva;
     HANDLE t = CreateRemoteThread(process, nullptr, 0,
@@ -107,11 +108,12 @@ loader lock is free:
                                   nullptr);
     if (!t) {
         std::fwprintf(stderr, L"could not start governor runtime (err=%lu)\n", GetLastError());
-        return;
+        return false;
     }
     WaitForSingleObject(t, 10000);
     CloseHandle(t);
     std::wprintf(L"governor runtime started\n");
+    return true;
 ```
 
 In launch mode this happens while the game is still suspended \u2014 the runtime is
@@ -500,7 +502,6 @@ Job Object that owns CPU and memory:
 
 ```cpp
 void SchedulerStart() {
-    RegisterCurrentThread();
     g_thread_mask = BuildThreadMask();
     if (!g_orig_priority) g_orig_priority = GetPriorityClass(GetCurrentProcess());
     if (!g_process_mask) {
@@ -632,7 +633,9 @@ thermal levers are set:
 
 ## 7 — The steady loop: every 250 ms
 
-The worker sleeps, wakes, re-clamps any *new* threads the game spawned
+The worker registers itself as a governor thread on start, so sweeps never pin
+it to the game's restricted cores. It then sleeps, wakes, re-clamps any *new*
+threads the game spawned
 (loaders, streaming workers, shader compilers), and re-runs every hook
 installation when the module count changes \u2014 a dynamically loaded graphics
 module would otherwise escape interception:
